@@ -155,6 +155,7 @@ function toCSV(header,rows){
 const HEADER=['Name','CountryCode','Phone','AllowBroadcast','AllowSMS','emailid','session','wsdt','time','msg1','msg2','msg3','msg4','zoomads','zoomid','calendar'];
 const nk=h=>String(h).toLowerCase().replace(/[^a-z0-9]/g,'');
 const LC={Zoom:['zoom','zoomaccount','zoomno','zoomnumber','account'],
+  name:['name','fullname','leadname','customername','studentname','username','participantname','attendeename'],
   phone:['withoutcountrycode','phone','phonenumber','mobile','mobilenumber','number','whatsapp','whatsappnumber','contact','contactnumber'],
   cc:['countrycode','ccode','isd'],email:['email','emailid','emailaddress','mail'],
   profession:['professionpg','profession','occupation'],
@@ -189,7 +190,7 @@ function normLeads(rows){
     let phone=g(r,'phone'),cc=g(r,'cc');
     if(ix.cc<0&&!exactPhone){const d=phone.replace(/\D/g,'');if(d.length>10){cc=d.slice(0,d.length-10);phone=d.slice(-10)}else{cc='91';phone=d}}
     if(!cc)cc='91';
-    return {Zoom:g(r,'Zoom'),country_code:cc,'without country code':phone,email:g(r,'email'),Lead:g(r,'Lead'),profession:g(r,'profession'),platform:g(r,'platform'),msg1:g(r,'msg1'),msg2:g(r,'msg2'),msg3:g(r,'msg3'),msg4:g(r,'msg4')};
+    return {Zoom:g(r,'Zoom'),name:g(r,'name'),country_code:cc,'without country code':phone,email:g(r,'email'),Lead:g(r,'Lead'),profession:g(r,'profession'),platform:g(r,'platform'),msg1:g(r,'msg1'),msg2:g(r,'msg2'),msg3:g(r,'msg3'),msg4:g(r,'msg4')};
   }).filter(l=>l['without country code']||l.Zoom);
 }
 /* When the leads file has no msg columns, msg2 and msg3 follow the lead's profession
@@ -238,7 +239,7 @@ function build(sheet,leads,opt){
       return row;
     });
     groups[z].forEach(l=>{
-      const r=['',l.country_code,l['without country code'],'TRUE','TRUE',l.email,...common,...leadMsgs(l,opt.handlerMsgs),...tail];
+      const r=[l.name||'',l.country_code,l['without country code'],'TRUE','TRUE',l.email,...common,...leadMsgs(l,opt.handlerMsgs),...tail];
       if(extra)r.push(l.platform||'');
       rows.push(r);
     });
