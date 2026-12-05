@@ -110,7 +110,7 @@ label.chk input{width:auto}
     </div>
   </details>
 
-  <label class="sel">Data type<select id="dtype"><option value="__all__">All types</option><option value="Main">Main</option><option value="Exotic">Exotic</option><option value="Bootcamp">Bootcamp</option></select></label>
+  <label class="sel">Data type<select id="dtype"><option value="__all__">All types</option><option value="__merge__">Merge (Main + Exotic + Bootcamp)</option><option value="Main">Main</option><option value="Exotic">Exotic</option><option value="Bootcamp">Bootcamp</option></select></label>
   <label class="chk"><input type="checkbox" id="cnt"> Add the row count to the file name (Zoom10_Main_7501.csv)</label>
   <button id="go" disabled>Generate main sheets</button>
   
@@ -287,8 +287,9 @@ function fillTypes(){
   const vals=[...seen.values()].sort((a,b)=>a==='Main'?-1:b==='Main'?1:a.localeCompare(b));
   const dt=$('dtype'),cur=dt.value;dt.innerHTML='';
   vals.forEach(v=>dt.add(new Option(`${v} (${(cnt[v.toLowerCase()]||0).toLocaleString()} rows)`,v)));
-  dt.insertBefore(new Option(`All types: ${vals.join(' + ')} (${leads.length.toLocaleString()} rows)`,'__all__'),dt.firstChild);
-  dt.value=cur&&(vals.includes(cur)||cur==='__all__')?cur:'__all__';
+  dt.insertBefore(new Option(`Merge: ${vals.join(' + ')} in one file per account (${leads.length.toLocaleString()} rows)`,'__merge__'),dt.firstChild);
+  dt.insertBefore(new Option(`All types: ${vals.join(' + ')}, separate and merged (${leads.length.toLocaleString()} rows)`,'__all__'),dt.firstChild);
+  dt.value=cur&&(vals.includes(cur)||cur.startsWith('__'))?cur:'__all__';
 }
 function autofill(){ /* derive the date line from calendar links such as ...-18th-Oct */
   const m=(sheet.map(s=>s['Calendar Link']).join(' ')).match(/(\d{1,2}(?:st|nd|rd|th))-([A-Za-z]{3})/);
@@ -305,7 +306,7 @@ function dl(name,text){
   setTimeout(()=>URL.revokeObjectURL(a.href),4000);
 }
 go.onclick=()=>{
-  const sel=$('dtype').value,types=sel==='__all__'?[...$('dtype').options].map(o=>o.value).filter(v=>v!=='__all__'):[sel];
+  const sel=$('dtype').value,types=sel==='__all__'?[...$('dtype').options].map(o=>o.value).filter(v=>!v.startsWith('__')):[sel];
   const base={session:$('session').value,wsdt:$('wsdt').value,time:$('time').value,handlerMsgs:[$('h1').value,$('h2').value,$('h3').value,$('h4').value]};
   out.innerHTML='';
   const files=[],missing=new Set(),empty=[],groups=[];
@@ -315,6 +316,49 @@ go.onclick=()=>{
     const b=document.createElement('button');b.className='dl1';b.textContent=label;b.onclick=fn;d.appendChild(b);out.appendChild(d);
   };
   const mergedCard=(name,text,nRows,desc)=>card(`<h2>${name}</h2><div class="n">${nRows.toLocaleString()} rows</div><p>${desc}</p>`,'Download merged file',()=>dl(name,text));
+  const finish=()=>{
+  if(files.length){
+      const b=document.createElement('button');b.id='all';
+      b.textContent=`Download everything (${files.length} files)`;
+      b.onclick=()=>files.forEach((f,i)=>setTimeout(()=>dl(f.name,f.text),i*400));   /* separate files, type merges and the all-types merge, one after another */
+      out.appendChild(b);
+    }
+    const notes=[];
+    if(missing.size)notes.push(`No matching row in the Zoom sheet for: ${[...missing].join(', ')}.`);
+    if(empty.length)notes.push(`No ${empty.join(', ')} leads found in the old video file.`);
+    msg.style.color=notes.length?'#ff9d9d':'var(--dim)';
+    msg.textContent=notes.join(' ');
+};
+  if(sel==='__merge__'){     /* one file per Zoom account holding Main + Exotic + Bootcamp together, plus one file with everything */
+    const H2=HEADER.concat('platform'),pad=r=>r.length<H2.length?r.concat(Array(H2.length-r.length).fill('')):r;
+    const all=[...$('dtype').options].map(o=>o.value).filter(v=>!v.startsWith('__')),acc=new Map(),used=[];
+    all.forEach(type=>{
+      const {result,missing:ms}=build(sheet,leads,{...base,type});
+      ms.forEach(z=>missing.add(z));
+      if(!result.length){empty.push(type);return}
+      used.push(type);
+      result.forEach(r=>{
+        const k=nk(r.zoom);let a=acc.get(k);
+        if(!a){a={zoom:r.zoom,rca:r.rows.slice(0,r.rcas).map(pad),lead:[],counts:[],lack:r.lack};acc.set(k,a)}   /* RCA rows only once, at the top */
+        a.rca.forEach((row,i)=>{if(!row[16]&&r.rows[i]&&r.rows[i][16])row[16]=r.rows[i][16]});   /* RCA rows get a platform if any type has one */
+        a.lead.push(...r.rows.slice(r.rcas).map(pad));a.counts.push(`${type} ${r.count.toLocaleString()}`);
+      });
+    });
+    if(acc.size){
+      heading(`Merged: ${used.join(' + ')}`);
+      const grand=[];
+      acc.forEach(a=>{
+        const rows=a.rca.concat(a.lead).map(r=>r.concat(a.zoom)),total=rows.length,base0=`${a.zoom}_Merged.csv`,fname=$('cnt').checked?base0.replace('.csv','_'+total+'.csv'):base0,text=toCSV(H2.concat('zoom'),rows);
+        files.push({name:fname,text});grand.push(...rows);
+        card(`<h2>${fname}</h2><div class="n">${total.toLocaleString()} rows</div><p>${a.counts.join(' + ')} leads + ${a.rca.length?a.rca.length+' RCA rows at the top':'no RCA rows (none in the sheet)'} (header not counted). Zoom link, webinar ID and calendar link added to every row.${a.lack&&a.lack.length?' <b style="color:#ff9d9d">Not found in the sheet for this account: '+a.lack.join(', ')+'.</b>':''}</p>`,'Download this file',()=>dl(fname,text));
+      });
+      const name=`Merged_ALL_${grand.length}.csv`,text=toCSV(H2.concat('zoom'),grand);
+      files.push({name,text});
+      heading('Everything in one file');
+      mergedCard(name,text,grand.length,`${used.join(' + ')} for all ${acc.size} Zoom account${acc.size>1?'s':''} merged into one file (header once), with a zoom column at the end.`);
+    }
+    finish();return;
+  }
   types.forEach(type=>{
     const {result,missing:ms}=build(sheet,leads,{...base,type});
     ms.forEach(z=>missing.add(z));
@@ -325,29 +369,19 @@ go.onclick=()=>{
       files.push({name:fname,text:r.csv});
       card(`<h2>${fname}</h2><div class="n">${total.toLocaleString()} rows</div><p>${r.count.toLocaleString()} leads + ${r.rcas?r.rcas+' RCA rows at the top':'no RCA rows (none in the sheet)'} (header not counted). Zoom link, webinar ID and calendar link added to every row.${r.lack&&r.lack.length?' <b style=\\"color:#ff9d9d\\">Not found in the sheet for this account: '+r.lack.join(', ')+'.</b>':''}${type.toLowerCase()==='main'?'':' Includes the platform column (RCA rows get a random platform).'}</p>`,'Download this file',()=>dl(fname,r.csv));
     });
-    const rows=result.flatMap(r=>r.rows),mname=`Merged_${type}_${rows.length}.csv`,text=toCSV(result[0].header,rows);
+    const tagged=result.flatMap(r=>r.rows.map(row=>({row,zoom:r.zoom}))),rows=tagged.map(o=>o.row.concat(o.zoom)),mname=`Merged_${type}_${rows.length}.csv`,text=toCSV(result[0].header.concat('zoom'),rows);
     files.push({name:mname,text});
-    mergedCard(mname,text,rows.length,`All ${result.length} ${type} file${result.length>1?'s':''} merged into one (header once). Each row keeps its own zoom link, webinar ID and calendar link.`);
-    groups.push({type,rows,n:result.length});
+    mergedCard(mname,text,rows.length,`All ${result.length} ${type} file${result.length>1?'s':''} merged into one (header once). A zoom column at the end tells which Zoom account each row belongs to.`);
+    groups.push({type,rows:tagged,n:result.length});
   });
   if(groups.length>1){      /* every type (Main, Exotic, Bootcamp ...) merged into one file; types without a platform column get it blank */
-    const H2=HEADER.concat('platform'),rows=groups.flatMap(g=>g.rows.map(r=>r.length<H2.length?r.concat(Array(H2.length-r.length).fill('')):r));
-    const name=`Merged_ALL_${rows.length}.csv`,text=toCSV(H2,rows);
+    const H2=HEADER.concat('platform'),rows=groups.flatMap(g=>g.rows.map(o=>(o.row.length<H2.length?o.row.concat(Array(H2.length-o.row.length).fill('')):o.row).concat(o.zoom)));
+    const name=`Merged_ALL_${rows.length}.csv`,text=toCSV(H2.concat('zoom'),rows);
     files.push({name,text});
     heading('All types together');
-    mergedCard(name,text,rows.length,`${groups.map(g=>g.type+' ('+g.rows.length.toLocaleString()+')').join(' + ')} merged into one file (header once).`);
+    mergedCard(name,text,rows.length,`${groups.map(g=>g.type+' ('+g.rows.length.toLocaleString()+')').join(' + ')} merged into one file (header once), with a zoom column at the end.`);
   }
-  if(files.length){
-    const b=document.createElement('button');b.id='all';
-    b.textContent=`Download everything (${files.length} files)`;
-    b.onclick=()=>files.forEach((f,i)=>setTimeout(()=>dl(f.name,f.text),i*400));   /* separate files, type merges and the all-types merge, one after another */
-    out.appendChild(b);
-  }
-  const notes=[];
-  if(missing.size)notes.push(`No matching row in the Zoom sheet for: ${[...missing].join(', ')}.`);
-  if(empty.length)notes.push(`No ${empty.join(', ')} leads found in the old video file.`);
-  msg.style.color=notes.length?'#ff9d9d':'var(--dim)';
-  msg.textContent=notes.join(' ');
+  finish();
 };
 
 
