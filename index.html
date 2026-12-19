@@ -168,7 +168,7 @@ label.rad input:checked+span::after{animation:bob .6s ease-out 1}
   <details>
     <summary>Session details and handler message</summary>
     <div class="grid">
-      <label class="w">Session name<input id="session" value="Claude Powered AI Tools &amp; Side Income Workshop"></label>
+      <label class="w">Session name (used only if the sheet has no session value)<input id="session" value="Claude Powered AI Tools &amp; Side Income Workshop"></label>
       <label>Date line (wsdt)<input id="wsdt" value="18th October| 11 AM"></label>
       <label>Time<input id="time" value="11.00 AM"></label>
       <label>LMS amount (when data has none)<input id="amt" placeholder="blank = leave empty"></label>
@@ -183,7 +183,7 @@ label.rad input:checked+span::after{animation:bob .6s ease-out 1}
   <fieldset class="fmt" aria-label="Output format">
     <legend>Output format</legend>
     <label class="rad"><input type="radio" name="fmt" value="wati" checked><span><b>1. Wati Output</b><small>Main output: messages, zoom link, webinar ID, calendar link</small></span></label>
-    <label class="rad"><input type="radio" name="fmt" value="lms"><span><b>2. LMS Output</b><small>Name, number, email, amount, session, zoom link, webinar ID, Zoom</small></span></label>
+    <label class="rad"><input type="radio" name="fmt" value="lms"><span><b>2. LMS Output</b><small>Name, number, email, amount (platform for Exotic), video (session), zoom link, webinar ID, Zoom, msg1-4, msg01-04</small></span></label>
   </fieldset>
   <label class="sel">Data type<select id="dtype"><option value="__all__">All types</option><option value="__merge__">Merge (Main + Exotic + Bootcamp)</option><option value="Main">Main</option><option value="Exotic">Exotic</option><option value="Bootcamp">Bootcamp</option></select></label>
   <label class="chk"><input type="checkbox" id="cnt"><span>Add the row count to the file name (<span id="cntEx">Zoom10_Main_7501.csv</span>)</span></label>
@@ -228,7 +228,10 @@ function esc(v){v=String(v??'');return /[",\r\n]/.test(v)?'"'+v.replace(/"/g,'""
 function toCSV(header,rows){
   return [header,...rows].map(r=>r.map(esc).join(',')).join('\r\n')+'\r\n';
 }
-const LMS_HEADER=['Name','country_code','number_without_country_code','phone_number','emailid','amount','video','wsdt','time','zoomads','zoomid','Zoom'];
+const LMS_MSG=['msg1','msg2','msg3','msg4','msg01','msg02','msg03','msg04'];   /* read from the total sheet */
+const LMS_HEADER=['Name','country_code','number_without_country_code','phone_number','emailid','amount','video','wsdt','time','zoomads','zoomid','Zoom',...LMS_MSG];
+const LMS_HEADER_EXO=LMS_HEADER.map(h=>h==='amount'?'platform':h);   /* Exotic: platform instead of amount */
+const LMS_HEADER_M=LMS_HEADER.concat('platform');                     /* merged files: amount for Main/Bootcamp, platform for Exotic */
 const LMS_NAME='be10X Learner';
 /* "Rahul Kumar Das" -> "Rahul"; skips a leading title (Mr, Dr, Smt ...); ALL CAPS or all lower case becomes Title Case */
 function firstName(v){
@@ -249,7 +252,8 @@ const LC={Zoom:['zoom','zoomaccount','zoomno','zoomnumber','account'],
   profession:['professionpg','profession','occupation'],
   Lead:['lead','leadtype','datatype','type'],platform:['platform','source'],
   amount:['amount','amountpaid','paidamount','orderamount','totalamount','paymentamount','price','revenue'],
-  msg1:['msg1','message1'],msg2:['msg2','message2'],msg3:['msg3','message3'],msg4:['msg4','message4']};
+  msg1:['msg1','message1'],msg2:['msg2','message2'],msg3:['msg3','message3'],msg4:['msg4','message4'],
+  msg01:['msg01'],msg02:['msg02'],msg03:['msg03'],msg04:['msg04'],session:['session']};
 const SH={link:['joininglink','joinlink','zoomlink','registrationlink','link'],id:['webinarid','zoomid','webinarno','meetingid'],cal:['calendarlink','calendar','calenderlink']};
 function findCol(h,al){for(const a of al){const i=h.findIndex(x=>nk(x)===a);if(i>=0)return i}return -1}
 function kindOf(h){
@@ -279,7 +283,7 @@ function normLeads(rows){
     let phone=g(r,'phone'),cc=g(r,'cc');
     if(ix.cc<0&&!exactPhone){const d=phone.replace(/\D/g,'');if(d.length>10){cc=d.slice(0,d.length-10);phone=d.slice(-10)}else{cc='91';phone=d}}
     if(!cc)cc='91';
-    return {Zoom:g(r,'Zoom'),name:firstName(g(r,'name')),country_code:cc,'without country code':phone,email:g(r,'email'),Lead:g(r,'Lead'),profession:g(r,'profession'),platform:g(r,'platform'),amount:g(r,'amount'),msg1:g(r,'msg1'),msg2:g(r,'msg2'),msg3:g(r,'msg3'),msg4:g(r,'msg4')};
+    return {Zoom:g(r,'Zoom'),name:firstName(g(r,'name')),country_code:cc,'without country code':phone,email:g(r,'email'),Lead:g(r,'Lead'),profession:g(r,'profession'),platform:g(r,'platform'),amount:g(r,'amount'),msg1:g(r,'msg1'),msg2:g(r,'msg2'),msg3:g(r,'msg3'),msg4:g(r,'msg4'),msg01:g(r,'msg01'),msg02:g(r,'msg02'),msg03:g(r,'msg03'),msg04:g(r,'msg04'),session:g(r,'session')};
   }).filter(l=>l['without country code']||l.Zoom);
 }
 /* When the leads file has no msg columns, msg2 and msg3 follow the lead's profession
@@ -294,7 +298,7 @@ function leadMsgs(l,hm){
    opt: {type:'Main'|'Exotic'|..., session, wsdt, time, handlerMsgs[4]}
    Main keeps the 16 standard columns. Any other type adds a trailing "platform" column. */
 function build(sheet,leads,opt){
-  const lms=opt.fmt==='lms',type=opt.type||'Main',extra=!lms&&type.toLowerCase()!=='main';
+  const lms=opt.fmt==='lms',type=opt.type||'Main',extra=!lms&&type.toLowerCase()!=='main',exo=lms&&type.toLowerCase()==='exotic';
   const byAcc={};
   /* account match ignores case, spaces and punctuation (Zoom 10 = zoom10); if the first row for an
      account lacks the link / webinar id / calendar link, the value is taken from any other row of that account */
@@ -309,7 +313,8 @@ function build(sheet,leads,opt){
   Object.keys(groups).forEach(z=>{
     const s=byAcc[nk(z)];
     if(!s){missing.push(z);return}
-    const common=[opt.session,opt.wsdt,opt.time];
+    /* session = the 'session' column of the total sheet, per lead; the handler row takes the account's first one; the typed box is only a fallback */
+    const gdef=groups[z].map(l=>(l.session||'').trim()).find(Boolean)||opt.session,sessOf=l=>(l.session||'').trim()||gdef,sess=gdef,common=[sess,opt.wsdt,opt.time];
     const tail=[s['Joining Link'],s['Webinar ID'],s['Calendar Link']];
     const lack=[['Joining Link',tail[0]],['Webinar ID',tail[1]],['Calendar Link',tail[2]]].filter(x=>!x[1]&&!(lms&&x[0]==='Calendar Link')).map(x=>x[0]);
     /* every RCA in the sheet (name, number, email) goes at the top of each file, this file's own RCA first */
@@ -320,26 +325,28 @@ function build(sheet,leads,opt){
       if(!num||seenNum.has(num)||(i>0&&((r['Zoom Account']||'').trim()||!(r['Name']||'').trim())))return;
       seenNum.add(num);rcas.push(r);
     });
-    if(lms){
-      /* LMS file: the account's own handler row first (only that one, no RCAs), then every lead; a lead without a name is called 'be10X Learner' */
-      const own=(s['Number']||'').trim()?s:null,rows=[];let noAmt=0;
-      if(own)rows.push([firstName(own['Name']),'91',own['Number'],own['Number'],own['Email']||'',opt.hamt??'10',opt.session,opt.wsdt,opt.time,tail[0],tail[1],z]);
-      groups[z].forEach(l=>{
-        const amt=l.amount||opt.amt||'';if(!amt)noAmt++;
-        rows.push([l.name||LMS_NAME,l.country_code,l['without country code'],l['without country code'],l.email,amt,opt.session,opt.wsdt,opt.time,tail[0],tail[1],z]);
-      });
-      result.push({name:z+'_'+(type.toLowerCase()==='main'?'':type+'_')+'LMS_File.csv',zoom:z,lack,count:groups[z].length,rcas:own?1:0,lms:true,noAmt,header,rows,csv:toCSV(header,rows)});
-      return;
-    }
     let pl=[...new Set(groups[z].map(l=>(l.platform||'').trim()).filter(v=>v&&v.toLowerCase()!=='na'))];
     if(!pl.length)pl=[...new Set(pick.map(l=>(l.platform||'').trim()).filter(v=>v&&v.toLowerCase()!=='na'))];
+    if(lms){
+      /* LMS file: the account's own handler row first (only that one, no RCAs), then every lead; a lead without a name is called 'be10X Learner' */
+      const own=(s['Number']||'').trim()?s:null,rows=[],gm=groups[z].find(l=>LMS_MSG.some(k=>l[k]))||{},hmsgs=LMS_MSG.map(k=>gm[k]||'');let noAmt=0;
+      /* rows are built in the merged shape (amount in column 6, platform last); the per-file version for Exotic swaps them */
+      if(own)rows.push([firstName(own['Name']),'91',own['Number'],own['Number'],own['Email']||'',exo?'':(opt.hamt??'10'),sess,opt.wsdt,opt.time,tail[0],tail[1],z,...hmsgs,exo&&pl.length?pl[Math.floor(Math.random()*pl.length)]:'']);
+      groups[z].forEach(l=>{
+        const amt=exo?'':(l.amount||opt.amt||'');if(!amt&&!exo)noAmt++;
+        rows.push([l.name||LMS_NAME,l.country_code,l['without country code'],l['without country code'],l.email,amt,sessOf(l),opt.wsdt,opt.time,tail[0],tail[1],z,...LMS_MSG.map(k=>l[k]||''),exo?(l.platform||''):'']);
+      });
+      const prows=rows.map(r=>{const q=r.slice(0,-1);if(exo)q[5]=r[r.length-1];return q}),lh=exo?LMS_HEADER_EXO:LMS_HEADER;
+      result.push({name:z+'_'+(type.toLowerCase()==='main'?'':type+'_')+'LMS_File.csv',zoom:z,lack,count:groups[z].length,rcas:own?1:0,lms:true,exo,noAmt,header:lh,rows:prows,mrows:rows,csv:toCSV(lh,prows)});
+      return;
+    }
     const rows=rcas.map(r=>{
       const row=[r['Name']||'','91',r['Number'],'TRUE','TRUE',r['Email'],...common,...opt.handlerMsgs,...tail];
       if(extra)row.push(pl.length?pl[Math.floor(Math.random()*pl.length)]:'');  /* random platform */
       return row;
     });
     groups[z].forEach(l=>{
-      const r=[l.name||'',l.country_code,l['without country code'],'TRUE','TRUE',l.email,...common,...leadMsgs(l,opt.handlerMsgs),...tail];
+      const r=[l.name||'',l.country_code,l['without country code'],'TRUE','TRUE',l.email,sessOf(l),opt.wsdt,opt.time,...leadMsgs(l,opt.handlerMsgs),...tail];
       if(extra)r.push(l.platform||'');
       rows.push(r);
     });
@@ -436,7 +443,7 @@ go.onclick=()=>{
     msg.textContent=notes.join(' ');
 };
   if(sel==='__merge__'){     /* one file per Zoom account holding Main + Exotic + Bootcamp together, plus one file with everything */
-    const H2=lms?LMS_HEADER:HEADER.concat('platform'),pad=r=>r.length<H2.length?r.concat(Array(H2.length-r.length).fill('')):r;
+    const H2=lms?LMS_HEADER_M:HEADER.concat('platform'),pad=r=>r.length<H2.length?r.concat(Array(H2.length-r.length).fill('')):r;
     const all=[...$('dtype').options].map(o=>o.value).filter(v=>!v.startsWith('__')),acc=new Map(),used=[];
     all.forEach(type=>{
       const {result,missing:ms}=run(type);
@@ -445,9 +452,10 @@ go.onclick=()=>{
       used.push(type);
       result.forEach(r=>{
         const k=nk(r.zoom);let a=acc.get(k);
-        if(!a){a={zoom:r.zoom,rca:r.rows.slice(0,r.rcas).map(pad),lead:[],counts:[],lack:r.lack};acc.set(k,a)}   /* RCA rows only once, at the top */
-        a.rca.forEach((row,i)=>{if(!row[16]&&r.rows[i]&&r.rows[i][16])row[16]=r.rows[i][16]});   /* RCA rows get a platform if any type has one */
-        a.lead.push(...r.rows.slice(r.rcas).map(pad));a.counts.push(`${type} ${r.count.toLocaleString()}`);
+        const rr=lms?r.mrows:r.rows;
+        if(!a){a={zoom:r.zoom,rca:rr.slice(0,r.rcas).map(pad),lead:[],counts:[],lack:r.lack};acc.set(k,a)}   /* RCA rows only once, at the top */
+        a.rca.forEach((row,i)=>{const pi=lms?H2.length-1:16;if(!row[pi]&&rr[i]&&rr[i][pi])row[pi]=rr[i][pi]});   /* RCA rows get a platform if any type has one */
+        a.lead.push(...rr.slice(r.rcas).map(pad));a.counts.push(`${type} ${r.count.toLocaleString()}`);
       });
     });
     if(acc.size){
@@ -473,15 +481,15 @@ go.onclick=()=>{
     result.forEach(r=>{
       const total=r.count+r.rcas,fname=$('cnt').checked?r.name.replace('.csv','_'+total+'.csv'):r.name;
       files.push({name:fname,text:r.csv});
-      card(`<h2>${fname}</h2><div class="n">${total.toLocaleString()} rows</div><p>${r.count.toLocaleString()} leads + ${r.rcas?(r.lms?'1 handler row':r.rcas+' RCA rows')+' at the top':(r.lms?'no handler row (no number in the sheet)':'no RCA rows (none in the sheet)')} (header not counted). ${r.lms?'Zoom link and webinar ID added to every row.':'Zoom link, webinar ID and calendar link added to every row.'}${r.lack&&r.lack.length?' <b style=\\"color:#b3261e\\">Not found in the sheet for this account: '+r.lack.join(', ')+'.</b>':''}${type.toLowerCase()==='main'||lms?'':' Includes the platform column (RCA rows get a random platform).'}</p>`,'Download this file',()=>dl(fname,r.csv));
+      card(`<h2>${fname}</h2><div class="n">${total.toLocaleString()} rows</div><p>${r.count.toLocaleString()} leads + ${r.rcas?(r.lms?'1 handler row':r.rcas+' RCA rows')+' at the top':(r.lms?'no handler row (no number in the sheet)':'no RCA rows (none in the sheet)')} (header not counted). ${r.lms?'Zoom link and webinar ID added to every row.':'Zoom link, webinar ID and calendar link added to every row.'}${r.lack&&r.lack.length?' <b style=\\"color:#b3261e\\">Not found in the sheet for this account: '+r.lack.join(', ')+'.</b>':''}${r.exo?' Platform column replaces amount (the handler row gets a random platform).':(type.toLowerCase()==='main'||lms?'':' Includes the platform column (RCA rows get a random platform).')}</p>`,'Download this file',()=>dl(fname,r.csv));
     });
-    const tagged=result.flatMap(r=>r.rows.map(row=>({row,zoom:r.zoom}))),rows=tagged.map(o=>lms?o.row:o.row.concat(o.zoom)),mname=`${MP}${type}_${rows.length}.csv`,text=toCSV(lms?result[0].header:result[0].header.concat('zoom'),rows);
+    const tagged=result.flatMap(r=>r.rows.map((row,i)=>({row,mrow:(r.mrows||r.rows)[i],zoom:r.zoom}))),rows=tagged.map(o=>lms?o.row:o.row.concat(o.zoom)),mname=`${MP}${type}_${rows.length}.csv`,text=toCSV(lms?result[0].header:result[0].header.concat('zoom'),rows);
     files.push({name:mname,text});
     mergedCard(mname,text,rows.length,`All ${result.length} ${type} file${result.length>1?'s':''} merged into one (header once). ${lms?'The Zoom column':'A zoom column at the end'} tells which Zoom account each row belongs to.`);
     groups.push({type,rows:tagged,n:result.length});
   });
   if(groups.length>1){      /* every type (Main, Exotic, Bootcamp ...) merged into one file; types without a platform column get it blank */
-    const H2=lms?LMS_HEADER:HEADER.concat('platform'),rows=groups.flatMap(g=>g.rows.map(o=>{const r=o.row.length<H2.length?o.row.concat(Array(H2.length-o.row.length).fill('')):o.row;return lms?r:r.concat(o.zoom)}));
+    const H2=lms?LMS_HEADER_M:HEADER.concat('platform'),rows=groups.flatMap(g=>g.rows.map(o=>{const src=o.mrow||o.row,r=src.length<H2.length?src.concat(Array(H2.length-src.length).fill('')):src;return lms?r:r.concat(o.zoom)}));
     const name=`${MP}ALL_${rows.length}.csv`,text=toCSV(lms?H2:H2.concat('zoom'),rows);
     files.push({name,text});
     heading('All types together');
